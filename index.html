@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>乒乓球賽事管理｜小組/直接淘汰/大循環｜鬼腳圖＋下拉比分</title>
+<style>
+:root{
+  --bg1:#0f172a; --bg2:#1e293b; --bg3:#111827;
+  --primary:#22d3ee; --accent:#a78bfa; --success:#22c55e; --warning:#f59e0b; --danger:#ef4444;
+  --card:#0b1220; --muted:#94a3b8; --line:#334155; --white:#e5e7eb; --black:#020617;
+}
+html,body{height:100%;background:
+  radial-gradient(1200px 600px at 10% 10%,rgba(34,211,238,.15),transparent),
+  linear-gradient(120deg,rgba(167,139,250,.12),rgba(34,211,238,.12) 40%,transparent 60%),
+  linear-gradient(180deg,var(--bg1),var(--bg2));
+  color:var(--white); margin:0; font-family:ui-sans-serif,system-ui,"PingFang TC","Noto Sans TC",Arial;}
+.container{max-width:1200px;margin:24px auto;padding:0 16px;}
+h1{font-size:28px;margin:12px 0 16px;}
+h2{font-size:20px;margin:24px 0 12px;}
+.card{background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.02)); border:1px solid var(--line);
+ border-radius:14px; padding:16px; box-shadow:0 10px 30px rgba(0,0,0,.2);}
+.row{display:flex;gap:16px;flex-wrap:wrap;}
+.col{flex:1 1 300px;min-width:260px}
+label{display:block;margin:8px 0 4px;color:var(--muted);font-size:13px}
+input[type="text"],input[type="number"],textarea,select{
+  width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:#0a1322; color:var(--white);
+}
+textarea{min-height:120px;resize:vertical}
+button{background:linear-gradient(180deg,var(--primary),#38bdf8); color:#031423; border:0; padding:10px 14px; border-radius:10px; cursor:pointer;
+ font-weight:700; box-shadow:0 6px 20px rgba(34,211,238,.25); transition:.2s}
+button:hover{transform:translateY(-1px); box-shadow:0 10px 24px rgba(34,211,238,.32)}
+button.ghost{background:transparent;color:var(--white);border:1px solid var(--line);box-shadow:none}
+button.warn{background:linear-gradient(180deg,var(--warning),#fbbf24); color:#3b2600}
+button.danger{background:linear-gradient(180deg,var(--danger),#f87171); color:#2b0a0a}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;background:#0b1830;border:1px solid var(--line); color:var(--muted);font-size:12px}
+hr{border:0;border-top:1px solid var(--line);margin:16px 0}
+.small{font-size:12px;color:var(--muted)}
+.flex{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hidden{display:none}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.tab-btn{padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:#0a1322;color:var(--white);cursor:pointer}
+.tab-btn.active{background:linear-gradient(180deg,var(--accent),#7c3aed); color:white; border-color:transparent}
+.table{width:100%;border-collapse:collapse}
+.table th,.table td{border:1px solid var(--line);padding:8px;text-align:center}
+.table th{background:#0a1322}
+.table tr:nth-child(even){background:#0b1220}
+
+/* 比賽卡 */
+.match{border:1px dashed var(--line); border-radius:10px; padding:10px; margin:6px 0; background:#0b1323}
+.match .title{display:flex;justify-content:space-between;align-items:center;font-weight:700}
+.match .ctrl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+/* 鬼腳圖（單淘汰） */
+.bracketWrap{position:relative; border:1px solid var(--line); border-radius:14px; padding:16px; background:#0b1323}
+.bracket{display:grid; grid-auto-flow:column; gap:28px; overflow:auto; padding-bottom:8px}
+.round-col{display:flex; flex-direction:column; gap:16px; min-width:260px}
+.node{border:1px solid var(--line); border-radius:10px; padding:8px; background:#0c1527; position:relative}
+.node .p{display:flex;justify-content:space-between;gap:8px;padding:4px 6px;border-radius:8px}
+.node .p.win{background:rgba(34,197,94,.18);border:1px solid rgba(34,197,94,.35)}
+.node .p.lose{background:rgba(239,68,68,.18);border:1px solid rgba(239,68,68,.35)}
+.node .meta{font-size:12px;color:var(--muted);margin-top:6px}
+.wires{position:absolute; inset:0; pointer-events:none}
+
+/* 可列印 */
+@media print{
+  body{background:white;color:black}
+  .card, .tab-btn, button{box-shadow:none}
+  .no-print{display:none!important}
+  .avoid-break{break-inside:avoid}
+  .page-break{page-break-before:always}
+  .table th,.table td{border:1px solid #999}
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>乒乓球賽事管理系統 <span class="badge">前端單檔 · 小組/淘汰/大循環</span></h1>
+
+  <!-- 控制列 -->
+  <div class="card row no-print">
+    <div class="col">
+      <button id="btnNew">新建賽事</button>
+      <button id="btnSave" class="ghost">儲存到本機</button>
+      <button id="btnLoad" class="ghost">從本機載入</button>
+      <button id="btnExport" class="ghost">匯出 JSON</button>
+      <input type="file" id="fileImport" class="hidden" accept=".json">
+      <button id="btnImport" class="ghost">匯入 JSON</button>
+      <button onclick="window.print()" class="ghost">列印 / 匯出 PDF</button>
+    </div>
+    <div class="col small">
+      模式：小組→出線｜直接單淘汰（鬼腳圖）｜大循環。比分輸入已簡化為「局數」下拉選擇。
+    </div>
+  </div>
+
+  <!-- Step 1：名單 & 模式 -->
+  <div id="step1" class="card">
+    <h2>1）參賽者 & 賽事模式</h2>
+    <div class="row">
+      <div class="col">
+        <label>貼上 WhatsApp 接龍：</label>
+        <textarea id="taSignup" placeholder="例：
+1. 阿強
+2）小美 ✅
+3 - Jacky（已付）
+4、Wing@A隊
+✔️ 阿華
+…"></textarea>
+        <label>補充/更正（每行一位）：</label>
+        <textarea id="taExtra" placeholder="如需新增或改名，寫喺呢度。"></textarea>
+        <div class="flex">
+          <button id="btnParse">解析參賽者</button>
+          <span id="cntPlayers" class="badge">0 位</span>
+        </div>
+        <div id="playersList" class="small" style="margin-top:8px;"></div>
+      </div>
+      <div class="col">
+        <label>賽事模式</label>
+        <select id="selMode">
+          <option value="groups" selected>小組賽 → 三層出線（上/中/下）</option>
+          <option value="ko">直接單淘汰（鬼腳圖）</option>
+          <option value="league">大循環賽（全員循環）</option>
+        </select>
+        <div id="cfgGroups">
+          <div class="row">
+            <div class="col">
+              <label>抽籤模式</label>
+              <select id="selDraw">
+                <option value="shuffle">隨機平均分組</option>
+                <option value="seeded">按名單蛇形分組</option>
+              </select>
+            </div>
+            <div class="col">
+              <label>小組數量</label>
+              <input type="number" id="numGroups" min="1" value="4">
+            </div>
+            <div class="col">
+              <label>小組名稱起始</label>
+              <input type="text" id="groupPrefix" value="A">
+            </div>
+            <div class="col">
+              <label>小組賽制（幾局制）</label>
+              <select id="bestOfGroup">
+                <option value="3">三局兩勝</option>
+                <option value="5" selected>五局三勝</option>
+              </select>
+            </div>
+          </div>
+          <div class="flex">
+            <button id="btnDraw">生成分組與賽程</button>
+          </div>
+        </div>
+
+        <div id="cfgKO" class="hidden">
+          <div class="row">
+            <div class="col">
+              <label>淘汰賽賽制（幾局制）</label>
+              <select id="bestOfKO">
+                <option value="3">三局兩勝</option>
+                <option value="5" selected>五局三勝</option>
+              </select>
+            </div>
+            <div class="col">
+              <label>上籤方式</label>
+              <select id="selSeedKO">
+                <option value="snake" selected>蛇形（按名單順序）</option>
+                <option value="shuffle">隨機</option>
+              </select>
+            </div>
+          </div>
+          <div class="flex">
+            <button id="btnMakeKO">建立淘汰賽（鬼腳圖）</button>
+            <span class="small">不足 2^n 會自動加 BYE。</span>
+          </div>
+        </div>
+
+        <div id="cfgLeague" class="hidden">
+          <div class="row">
+            <div class="col">
+              <label>大循環賽制（幾局制）</label>
+              <select id="bestOfLeague">
+                <option value="3">三局兩勝</option>
+                <option value="5" selected>五局三勝</option>
+              </select>
+            </div>
+          </div>
+          <div class="flex">
+            <button id="btnMakeLeague">建立大循環賽</button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 2：小組賽 -->
+  <div id="step2" class="card">
+    <h2>2）小組循環賽（下拉選擇局數 → 自動排名）</h2>
+    <div class="small">排序：勝場 → 局差 → 對賽 → 隨機。</div>
+    <div id="groupsArea"></div>
+  </div>
+
+  <!-- Step 3：三層出線 -->
+  <div id="step3" class="card">
+    <h2>3）出線設定（上 / 中 / 下）</h2>
+    <div class="row">
+      <div class="col">
+        <label>每組晉級「上線」人數</label>
+        <input type="number" id="advTop" min="0" value="1">
+      </div>
+      <div class="col">
+        <label>每組晩進「中線」人數</label>
+        <input type="number" id="advMid" min="0" value="1">
+      </div>
+      <div class="col">
+        <label>上線賽制</label>
+        <select id="fmtUpper">
+          <option value="KO" selected>單淘汰</option>
+          <option value="RR">排名循環賽</option>
+        </select>
+      </div>
+      <div class="col">
+        <label>中線賽制</label>
+        <select id="fmtMiddle">
+          <option value="KO">單淘汰</option>
+          <option value="RR" selected>排名循環賽</option>
+        </select>
+      </div>
+      <div class="col">
+        <label>下線賽制</label>
+        <select id="fmtLower">
+          <option value="KO">單淘汰</option>
+          <option value="RR" selected>排名循環賽</option>
+        </select>
+      </div>
+      <div class="col">
+        <label>出線後賽制（幾局制）</label>
+        <select id="bestOfFinal">
+          <option value="3">三局兩勝</option>
+          <option value="5" selected>五局三勝</option>
+        </select>
+      </div>
+    </div>
+    <div class="flex">
+      <button id="btnMakeFinals">生成出線名單與賽程</button>
+    </div>
+  </div>
+
+  <!-- Step 4：出線後賽事 -->
+  <div id="step4" class="card">
+    <h2>4）出線後賽事</h2>
+    <div class="tabs no-print" id="tabsFinals"></div>
+    <div id="finalsArea"></div>
+  </div>
+
+  <!-- 直接單淘汰頁 -->
+  <div id="stepKO" class="card hidden">
+    <h2>淘汰賽（鬼腳圖）</h2>
+    <div id="koArea" class="bracketWrap">
+      <svg class="wires"></svg>
+      <div class="bracket" id="koBracket"></div>
+    </div>
+  </div>
+
+  <!-- 大循環頁 -->
+  <div id="stepLeague" class="card hidden">
+    <h2>大循環賽（全員單循環）</h2>
+    <div id="leagueArea"></div>
+  </div>
+
+  <!-- 公佈 -->
+  <div id="step5" class="card">
+    <h2>公佈 / 列印</h2>
+    <div id="summaryArea" class="avoid-break"></div>
+  </div>
+
+  <div class="small" style="margin:16px 0 40px">© 2025 賽事工具（前端單檔版）</div>
+</div>
+
+<script>
+/* ========= 資料模型 ========= */
+const state = {
+  players: [], // {id,name}
+  mode: 'groups', // 'groups' | 'ko' | 'league'
+  groups: [],  // {name, playerIds:[], matches:[], bestOf, ranking:[]}
+  rules: {
+    bestOfGroup: 5, bestOfFinal: 5,
+    advTop:1, advMid:1,
+    formats:{ upper:'KO', middle:'RR', lower:'RR' },
+    bestOfKO:5, bestOfLeague:5,
+    seedKO:'snake'
+  },
+  finals:{ upper:null, middle:null, lower:null },
+  ko: null,      // {type:'KO', bestOf, rounds:[[]...]}
+  league: null   // {type:'RR', bestOf, players:[], matches:[]}
+};
+
+/* ========= 小工具 ========= */
+const $ = s=>document.querySelector(s);
+const $$ = s=>Array.from(document.querySelectorAll(s));
+function uid(){ return Math.random().toString(36).slice(2,10); }
+function toast(m){ alert(m); }
+function getPlayer(id){ return state.players.find(p=>p.id===id); }
+
+function setModeUI(){
+  const m = $('#selMode').value;
+  state.mode = m;
+  $('#cfgGroups').classList.toggle('hidden', m!=='groups');
+  $('#cfgKO').classList.toggle('hidden', m!=='ko');
+  $('#cfgLeague').classList.toggle('hidden', m!=='league');
+
+  // 顯示/隱藏頁
+  $('#step2').style.display = (m==='groups')?'block':'none';
+  $('#step3').style.display = (m==='groups')?'block':'none';
+  $('#step4').style.display = (m==='groups')?'block':'none';
+  $('#stepKO').style.display = (m==='ko')?'block':'none';
+  $('#stepLeague').style.display = (m==='league')?'block':'none';
+}
+
+/* ========= 解析接龍 ========= */
+function parseSignup(text){
+  const lines = text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  const names = [];
+  const seen = new Set();
+  const regex = /^(?:\d+[\.\)\-、]|\p{Emoji_Presentation}|\u2705|\u2714|\u2611)?\s*([A-Za-z0-9\u4e00-\u9fa5][A-Za-z0-9\u4e00-\u9fa5@\-\s]*)/u;
+  for(const line of lines){
+    const m = line.match(regex);
+    if(m){
+      let name = m[1]
+        .replace(/（.*?）|\(.*?\)|\[.*?\]/g,'')
+        .replace(/@.*/,'')
+        .replace(/[^A-Za-z0-9\u4e00-\u9fa5\s\-]/g,'')
+        .trim();
+      if(!name) continue;
+      const key = name.toLowerCase();
+      if(!seen.has(key)){ seen.add(key); names.push(name); }
+    }
+  }
+  return names;
+}
+function renderPlayersList(){
+  const el = $('#playersList');
+  if(!state.players.length){ el.innerHTML=''; $('#cntPlayers').textContent='0 位'; return; }
+  $('#cntPlayers').textContent = `${state.players.length} 位`;
+  el.innerHTML = `<div class="badge">參賽者（${state.players.length}）：</div> `+state.players.map(p=>p.name).join('、');
+}
+
+/* ========= 對陣基礎 ========= */
+function newMatch(p1,p2,bestOf){
+  return { id:uid(), p1, p2, bestOf, winner:null, p1Sets:0, p2Sets:0 };
+}
+function setByDropdown(m, val){
+  // val 例：'' | 'p1-3-1' | 'p2-2-1'
+  if(!val){ m.winner=null; m.p1Sets=0; m.p2Sets=0; return; }
+  const [who,ws,ls] = val.split('-');
+  const W = Number(ws), L = Number(ls);
+  if(who==='p1'){ m.winner=m.p1; m.p1Sets=W; m.p2Sets=L; }
+  else { m.winner=m.p2; m.p1Sets=L; m.p2Sets=W; }
+}
+function resultOptions(bestOf, p1Name, p2Name){
+  const need = Math.ceil(bestOf/2);
+  const opts=[];
+  for(let l=0;l<=need-1;l++){
+    opts.push({val:`p1-${need}-${l}`, txt:`${p1Name} ${need}:${l}`});
+  }
+  for(let l=0;l<=need-1;l++){
+    opts.push({val:`p2-${need}-${l}`, txt:`${p2Name} ${need}:${l}`});
+  }
+  return opts;
+}
+
+/* ========= 小組：分組與循環 ========= */
+function drawGroups(playerNames, mode, groupCount, prefix){
+  const players = playerNames.map(n=>({id:uid(), name:n}));
+  state.players = players;
+  const groups = Array.from({length:groupCount}, (_,i)=>({name:String.fromCharCode(prefix.charCodeAt(0)+i), playerIds:[], matches:[], bestOf:state.rules.bestOfGroup, ranking:[]}));
+  if(mode==='shuffle'){
+    const arr=[...players]; for(let i=arr.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1)); [arr[i],arr[j]]=[arr[j],arr[i]];}
+    arr.forEach((p,i)=>groups[i%groupCount].playerIds.push(p.id));
+  }else{
+    const arr=[...players]; let dir=1,g=0;
+    for(const p of arr){ groups[g].playerIds.push(p.id); g+=dir; if(g===groupCount-1) dir=-1; else if(g===0) dir=1; }
+  }
+  for(const g of groups){ g.matches = roundRobin(g.playerIds, g.bestOf); }
+  state.groups = groups;
+}
+function roundRobin(ids, bestOf=5){
+  const players=[...ids]; if(players.length%2===1) players.push(null);
+  const n=players.length, rounds=n-1, matches=[];
+  for(let r=0;r<rounds;r++){
+    for(let i=0;i<n/2;i++){
+      const a=players[i], b=players[n-1-i];
+      if(a&&b) matches.push(newMatch(a,b,bestOf));
+    }
+    const fixed=players[0]; const rest=players.slice(1); rest.unshift(rest.pop()); players.splice(0,players.length,fixed,...rest);
+  }
+  return matches;
+}
+function renderGroups(){
+  const host = $('#groupsArea'); host.innerHTML='';
+  if(!state.groups.length){ host.innerHTML='<div class="small">請先生成分組。</div>'; return; }
+  for(const g of state.groups){
+    const card=document.createElement('div'); card.className='card';
+    const title=document.createElement('div'); title.className='flex';
+    title.innerHTML = `<h3>小組 ${g.name}</h3> <span class="badge">人數：${g.playerIds.length}</span> <span class="badge">賽制：BO${g.bestOf}</span>`;
+    card.appendChild(title);
+
+    const list=document.createElement('div');
+    for(const m of g.matches){ list.appendChild(renderMatchDropdown(m)); }
+    card.appendChild(list);
+
+    const tableWrap=document.createElement('div'); tableWrap.style.marginTop='12px';
+    tableWrap.appendChild(renderGroupTable(g));
+    card.appendChild(tableWrap);
+
+    host.appendChild(card);
+  }
+}
+function renderMatchDropdown(m){
+  const wrap=document.createElement('div'); wrap.className='match';
+  const p1=getPlayer(m.p1)?.name||'待定', p2=getPlayer(m.p2)?.name||'待定';
+  const title=document.createElement('div'); title.className='title';
+  title.innerHTML = `<div>${p1} <span class="small">vs</span> ${p2}</div>`;
+  const ctrl=document.createElement('div'); ctrl.className='ctrl';
+  const sel=document.createElement('select');
+  sel.innerHTML = `<option value="">未完成</option>` + resultOptions(m.bestOf, p1, p2).map(o=>`<option value="${o.val}">${o.txt}</option>`).join('');
+  // 初值
+  if(m.winner){ const isP1 = m.winner===m.p1; const W = Math.max(m.p1Sets,m.p2Sets), L = Math.min(m.p1Sets,m.p2Sets); sel.value = `${isP1?'p1':'p2'}-${W}-${L}`; }
+  sel.onchange=()=>{ setByDropdown(m, sel.value); refreshAll(); };
+  ctrl.appendChild(sel);
+  title.appendChild(ctrl);
+  wrap.appendChild(title);
+
+  const st=document.createElement('div'); st.className='small';
+  st.textContent = m.winner?`完成：${(m.winner===m.p1?p1:p2)} 勝出（${m.p1Sets}:${m.p2Sets}）`:'未完成';
+  wrap.appendChild(st);
+  return wrap;
+}
+function renderGroupTable(g){
+  const table=document.createElement('table'); table.className='table';
+  const players=g.playerIds.map(getPlayer);
+  const S={}; for(const p of players){ S[p.id]={p, win:0, lose:0, gw:0, gl:0}; }
+  for(const m of g.matches){
+    if(!m.winner) continue;
+    const A=S[m.p1], B=S[m.p2];
+    A.gw+=m.p1Sets; A.gl+=m.p2Sets; B.gw+=m.p2Sets; B.gl+=m.p1Sets;
+    if(m.winner===m.p1){ A.win++; B.lose++; } else { B.win++; A.lose++; }
+  }
+  const arr=Object.values(S);
+  arr.sort((a,b)=>{
+    if(b.win!==a.win) return b.win-a.win;
+    const gdA=a.gw-a.gl, gdB=b.gw-b.gl; if(gdB!==gdA) return gdB-gdA;
+    const hh=headToHead(g, a.p.id, b.p.id); if(hh!==0) return -hh;
+    return Math.random()<0.5?-1:1;
+  });
+  table.innerHTML = `<tr><th>名次</th><th>球員</th><th>勝</th><th>負</th><th>局數</th><th>局差</th></tr>`;
+  arr.forEach((s,i)=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${i+1}</td><td>${s.p.name}</td><td>${s.win}</td><td>${s.lose}</td>
+    <td>${s.gw}:${s.gl}</td><td>${s.gw-s.gl}</td>`;
+    table.appendChild(tr);
+  });
+  g.ranking = arr.map(x=>x.p.id);
+  return table;
+}
+function headToHead(g,aId,bId){
+  const m=g.matches.find(mm=>(mm.p1===aId&&mm.p2===bId)||(mm.p1===bId&&mm.p2===aId));
+  if(!m||!m.winner) return 0;
+  return (m.winner===aId)?1:-1;
+}
+
+/* ========= 三層出線 / 決賽階段 ========= */
+function makeAdvancement(){
+  const {advTop,advMid}=state.rules;
+  const upper=[], middle=[], lower=[];
+  for(const g of state.groups){
+    if(!g.ranking||!g.ranking.length) renderGroups();
+    const r=g.ranking||[];
+    upper.push(...r.slice(0,advTop));
+    middle.push(...r.slice(advTop,advTop+advMid));
+    lower.push(...r.slice(advTop+advMid));
+  }
+  const bestOf=state.rules.bestOfFinal;
+  state.finals.upper = buildFinalStage(upper, state.rules.formats.upper, bestOf, '上線');
+  state.finals.middle= buildFinalStage(middle,state.rules.formats.middle,bestOf, '中線');
+  state.finals.lower = buildFinalStage(lower, state.rules.formats.lower, bestOf, '下線');
+}
+function buildFinalStage(ids, fmt, bestOf, label){
+  if(ids.length===0) return null;
+  if(fmt==='RR'){ const matches=roundRobin(ids,bestOf); return {type:'RR', bestOf, players:ids, matches, label}; }
+  // KO
+  const seeds = (ids.slice());
+  const size = nextPow2(seeds.length);
+  while(seeds.length<size) seeds.push(null);
+  const rounds=[];
+  // R1
+  const r1=[]; for(let i=0;i<size/2;i++){
+    const a=seeds[i], b=seeds[size-1-i];
+    if(a&&b) r1.push(newMatch(a,b,bestOf));
+    else if(a&&!b){ const m=newMatch(a,a,bestOf); m.winner=a; r1.push(m); }
+    else if(!a&&b){ const m=newMatch(b,b,bestOf); m.winner=b; r1.push(m); }
+    else r1.push(newMatch(null,null,bestOf));
+  }
+  rounds.push(r1);
+  let cur=size/2;
+  while(cur>=1){ const arr=[]; for(let i=0;i<cur/2;i++) arr.push(newMatch(null,null,bestOf)); if(cur>1) rounds.push(arr); cur/=2; }
+  return {type:'KO', bestOf, rounds, label};
+}
+function nextPow2(n){ let x=1; while(x<n) x*=2; return x; }
+
+function renderFinalTabs(){
+  const map=[['upper','上線'],['middle','中線'],['lower','下線']];
+  const bar=$('#tabsFinals'); bar.innerHTML='';
+  map.forEach(([k,txt],i)=>{
+    const f=state.finals[k]; if(!f) return;
+    const b=document.createElement('button'); b.className='tab-btn'; b.textContent=`${txt}（${f.type==='KO'?'淘汰':'循環'}）`;
+    b.onclick=()=>{ $$('#tabsFinals .tab-btn').forEach(x=>x.classList.remove('active')); b.classList.add('active'); renderFinalStage(k); };
+    bar.appendChild(b); if(i===0) setTimeout(()=>b.click(),0);
+  });
+  if(!bar.children.length) $('#finalsArea').innerHTML='<div class="small">尚未有出線賽事。</div>';
+}
+function renderFinalStage(key){
+  const area=$('#finalsArea'); area.innerHTML='';
+  const st=state.finals[key]; if(!st) return;
+  const title=document.createElement('div'); title.className='flex';
+  title.innerHTML = `<h3>${st.label} · ${st.type==='KO'?'單淘汰（鬼腳圖）':'排名循環賽'}（BO${st.bestOf}）</h3>`;
+  area.appendChild(title);
+  if(st.type==='RR'){
+    const list=document.createElement('div'); for(const m of st.matches){ list.appendChild(renderMatchDropdown(m)); }
+    area.appendChild(list);
+    const card=document.createElement('div'); card.className='card'; card.appendChild(renderRRTable(st)); area.appendChild(card);
+  }else{
+    const wrap=document.createElement('div'); wrap.className='bracketWrap';
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'); svg.classList.add('wires');
+    const box=document.createElement('div'); box.className='bracket';
+    wrap.append(svg,box); area.appendChild(wrap);
+    box.appendChild(renderKOColumns(st, `final-${key}`, svg));
+    drawWires(svg, st);
+  }
+}
+function renderRRTable(stage){
+  const table=document.createElement('table'); table.className='table';
+  const ids=stage.players; const S={}; for(const id of ids){ const p=getPlayer(id); S[id]={p, win:0, lose:0, gw:0, gl:0}; }
+  for(const m of stage.matches){
+    if(!m.winner) continue;
+    const A=S[m.p1], B=S[m.p2];
+    A.gw+=m.p1Sets; A.gl+=m.p2Sets; B.gw+=m.p2Sets; B.gl+=m.p1Sets;
+    if(m.winner===m.p1){ A.win++; B.lose++; } else { B.win++; A.lose++; }
+  }
+  const arr=Object.values(S);
+  arr.sort((a,b)=>{
+    if(b.win!==a.win) return b.win-a.win;
+    const gdA=a.gw-a.gl, gdB=b.gw-b.gl; if(gdB!==gdA) return gdB-gdA;
+    return Math.random()<0.5?-1:1;
+  });
+  table.innerHTML=`<tr><th>名次</th><th>球員</th><th>勝</th><th>負</th><th>局數</th><th>局差</th></tr>`;
+  arr.forEach((s,i)=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${i+1}</td><td>${s.p.name}</td><td>${s.win}</td><td>${s.lose}</td><td>${s.gw}:${s.gl}</td><td>${s.gw-s.gl}</td>`;
+    table.appendChild(tr);
+  });
+  return table;
+}
+
+/* ========= 直接淘汰（鬼腳圖） ========= */
+function makeKO(){
+  const bestOf=state.rules.bestOfKO;
+  // players 已在 state.players
+  let ids=state.players.map(p=>p.id);
+  if(state.rules.seedKO==='shuffle'){
+    ids=[...ids]; for(let i=ids.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]];}
+  }
+  const size=nextPow2(ids.length); while(ids.length<size) ids.push(null);
+  const rounds=[];
+  const r1=[];
+  for(let i=0;i<size/2;i++){
+    const a=ids[i], b=ids[size-1-i];
+    if(a&&b) r1.push(newMatch(a,b,bestOf));
+    else if(a&&!b){ const m=newMatch(a,a,bestOf); m.winner=a; r1.push(m); }
+    else if(!a&&b){ const m=newMatch(b,b,bestOf); m.winner=b; r1.push(m); }
+    else r1.push(newMatch(null,null,bestOf));
+  }
+  rounds.push(r1);
+  let cur=size/2;
+  while(cur>=1){ const arr=[]; for(let i=0;i<cur/2;i++) arr.push(newMatch(null,null,bestOf)); if(cur>1) rounds.push(arr); cur/=2; }
+  state.ko={type:'KO', bestOf, rounds};
+}
+function renderKO(){
+  const area=$('#koBracket'); const svg=$('#koArea .wires');
+  area.innerHTML=''; while(svg.firstChild) svg.removeChild(svg.firstChild);
+  if(!state.ko){ $('#koArea').classList.add('hidden'); return; }
+  $('#koArea').classList.remove('hidden');
+  area.appendChild(renderKOColumns(state.ko, 'ko', svg));
+  drawWires(svg, state.ko);
+}
+function renderKOColumns(stage, prefix, svg){
+  const frag=document.createDocumentFragment();
+  for(let r=0;r<stage.rounds.length;r++){
+    const col=document.createElement('div'); col.className='round-col'; col.dataset.round=r;
+    col.innerHTML=`<div class="badge">第 ${r+1} 輪</div>`;
+    for(let i=0;i<stage.rounds[r].length;i++){
+      const m=stage.rounds[r][i];
+      const node=document.createElement('div'); node.className='node'; node.dataset.mid=m.id; node.dataset.round=r; node.dataset.index=i;
+      const p1=m.p1? getPlayer(m.p1)?.name : 'BYE/待定';
+      const p2=m.p2? getPlayer(m.p2)?.name : 'BYE/待定';
+      const row1=document.createElement('div'); row1.className='p '+(m.winner===m.p1?'win':(m.winner&&m.winner!==m.p1?'lose':'')); row1.innerHTML=`<span>${p1}</span><span>${m.p1Sets||0}</span>`;
+      const row2=document.createElement('div'); row2.className='p '+(m.winner===m.p2?'win':(m.winner&&m.winner!==m.p2?'lose':'')); row2.innerHTML=`<span>${p2}</span><span>${m.p2Sets||0}</span>`;
+      const meta=document.createElement('div'); meta.className='meta'; meta.textContent = `BO${m.bestOf}`;
+      node.append(row1,row2);
+
+      // 下拉比分
+      const canPlay = m.p1 && m.p2;
+      const sel=document.createElement('select'); sel.style.marginTop='8px'; sel.style.width='100%';
+      sel.innerHTML = `<option value="">選擇結果（未完成）</option>` + resultOptions(m.bestOf, p1, p2).map(o=>`<option value="${o.val}">${o.txt}</option>`).join('');
+      if(m.winner){ const isP1=m.winner===m.p1; const W=Math.max(m.p1Sets,m.p2Sets), L=Math.min(m.p1Sets,m.p2Sets); sel.value=`${isP1?'p1':'p2'}-${W}-${L}`; }
+      sel.disabled = !canPlay;
+      sel.onchange=()=>{
+        if(!m.p1||!m.p2) return;
+        setByDropdown(m, sel.value);
+        propagate(stage);
+        // 重新渲染（保持視圖），或只更新數值並重畫線
+        const host = (prefix==='ko')?$('#koBracket'):$('#finalsArea .bracket');
+        if(host){ host.parentElement.querySelector('.wires').innerHTML=''; }
+        // 局部重繪：更新文本
+        row1.lastChild.textContent = `${m.p1Sets||0}`;
+        row2.lastChild.textContent = `${m.p2Sets||0}`;
+        row1.className = 'p '+(m.winner===m.p1?'win':(m.winner&&m.winner!==m.p1?'lose':''));
+        row2.className = 'p '+(m.winner===m.p2?'win':(m.winner&&m.winner!==m.p2?'lose':''));
+        // 由於下一輪隊名已變，直接整輪重繪較穩
+        if(prefix==='ko'){ renderKO(); } else { renderFinalStage(prefix.split('final-')[1]); }
+      };
+      node.appendChild(sel);
+      node.appendChild(meta);
+      col.appendChild(node);
+    }
+    frag.appendChild(col);
+  }
+  return frag;
+}
+function propagate(stage){
+  for(let r=0;r<stage.rounds.length-1;r++){
+    const thisR=stage.rounds[r], nextR=stage.rounds[r+1];
+    for(let i=0;i<thisR.length;i+=2){
+      const m1=thisR[i], m2=thisR[i+1], tgt=nextR[Math.floor(i/2)];
+      const w1 = m1?.winner??null, w2 = m2?.winner??null;
+      tgt.p1=w1; tgt.p2=w2;
+      if(!w1||!w2){ tgt.winner=null; tgt.p1Sets=0; tgt.p2Sets=0; }
+    }
+  }
+}
+function drawWires(svg, stage){
+  // 以 DOM 位置畫連線
+  const wrap = svg.parentElement; const bracket = wrap.querySelector('.bracket');
+  const rectWrap = wrap.getBoundingClientRect();
+  svg.setAttribute('width', wrap.clientWidth);
+  svg.setAttribute('height', wrap.scrollHeight);
+
+  const nodesByRound = [];
+  $$('.node').forEach(n=>{
+    const r=Number(n.dataset.round)||0;
+    (nodesByRound[r]??=[]).push(n);
+  });
+
+  for(let r=0;r<stage.rounds.length-1;r++){
+    const curr = nodesByRound[r]||[];
+    const next = nodesByRound[r+1]||[];
+    for(let i=0;i<curr.length;i+=2){
+      const a=curr[i], b=curr[i+1], tgt=next[Math.floor(i/2)];
+      if(!a||!b||!tgt) continue;
+      const Ra=a.getBoundingClientRect(), Rb=b.getBoundingClientRect(), Rt=tgt.getBoundingClientRect();
+      const x1=Ra.right - rectWrap.left, y1=Ra.top + Ra.height/2 - rectWrap.top;
+      const x2=Rb.right - rectWrap.left, y2=Rb.top + Rb.height/2 - rectWrap.top;
+      const xt=Rt.left - rectWrap.left, yt=Rt.top + Rt.height/2 - rectWrap.top;
+      const xm = (x1+xt)/2;
+
+      const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+      path.setAttribute('d', `M ${x1} ${y1} H ${xm} V ${yt} H ${xt}`);
+      path.setAttribute('stroke', 'rgba(148,163,184,.8)');
+      path.setAttribute('stroke-width', '2');
+      path.setAttribute('fill', 'none');
+      svg.appendChild(path);
+
+      const path2 = document.createElementNS('http://www.w3.org/2000/svg','path');
+      path2.setAttribute('d', `M ${x2} ${y2} H ${xm} V ${yt} H ${xt}`);
+      path2.setAttribute('stroke', 'rgba(148,163,184,.8)');
+      path2.setAttribute('stroke-width', '2');
+      path2.setAttribute('fill', 'none');
+      svg.appendChild(path2);
+    }
+  }
+}
+
+/* ========= 大循環 ========= */
+function makeLeague(){
+  const ids = state.players.map(p=>p.id);
+  const matches = roundRobin(ids, state.rules.bestOfLeague);
+  state.league = {type:'RR', bestOf:state.rules.bestOfLeague, players:ids, matches};
+}
+function renderLeague(){
+  const area=$('#leagueArea'); area.innerHTML='';
+  if(!state.league){ area.innerHTML='<div class="small">請先建立大循環賽。</div>'; return; }
+  // 對陣
+  const list=document.createElement('div');
+  for(const m of state.league.matches){ list.appendChild(renderMatchDropdown(m)); }
+  area.appendChild(list);
+  // 排名
+  const card=document.createElement('div'); card.className='card';
+  card.appendChild(renderRRTable(state.league));
+  area.appendChild(card);
+}
+
+/* ========= 總結 ========= */
+function renderSummary(){
+  const area=$('#summaryArea'); area.innerHTML='';
+  if(state.mode==='groups'){
+    const gwrap=document.createElement('div'); gwrap.className='avoid-break'; gwrap.innerHTML='<h3>小組賽總覽</h3>';
+    for(const g of state.groups){
+      const t=renderGroupTable(g);
+      const card=document.createElement('div'); card.className='card';
+      card.innerHTML=`<strong>小組 ${g.name}</strong>`; card.appendChild(t);
+      gwrap.appendChild(card);
+    }
+    area.appendChild(gwrap);
+    const stages=[['upper','上線'],['middle','中線'],['lower','下線']];
+    for(const [k,lab] of stages){
+      const st=state.finals[k]; if(!st) continue;
+      const card=document.createElement('div'); card.className='card avoid-break';
+      card.innerHTML=`<strong>${lab}：${st.type==='KO'?'單淘汰（鬼腳圖）':'排名循環賽'}</strong>`;
+      if(st.type==='RR'){ card.appendChild(renderRRTable(st)); }
+      else{
+        const note=document.createElement('div'); note.className='small'; note.textContent='（鬼腳圖請到出線後賽事內查看）';
+        card.appendChild(note);
+      }
+      area.appendChild(card);
+    }
+  }else if(state.mode==='ko'){
+    const card=document.createElement('div'); card.className='card';
+    card.innerHTML='<strong>淘汰賽（鬼腳圖）</strong><div class="small">請在「淘汰賽」頁查看連線圖。</div>';
+    area.appendChild(card);
+  }else if(state.mode==='league'){
+    const card=document.createElement('div'); card.className='card';
+    card.innerHTML='<strong>大循環賽排名</strong>';
+    if(state.league) card.appendChild(renderRRTable(state.league));
+    area.appendChild(card);
+  }
+}
+
+/* ========= 儲存 / 匯入匯出 ========= */
+function saveLocal(){ localStorage.setItem('tt_event_state_v2', JSON.stringify(state)); toast('已儲存到本機'); }
+function loadLocal(){
+  const s=localStorage.getItem('tt_event_state_v2'); if(!s) return toast('沒有本機儲存');
+  Object.assign(state, JSON.parse(s)); refreshAll();
+}
+function exportJSON(){
+  const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='tt_event_v2.json'; a.click();
+}
+function importJSON(file){
+  const reader=new FileReader();
+  reader.onload=e=>{ Object.assign(state, JSON.parse(e.target.result)); refreshAll(); };
+  reader.readAsText(file);
+}
+
+/* ========= 事件 ========= */
+$('#btnNew').onclick=()=>{ if(confirm('確定清空所有資料？')){ Object.assign(state,{
+  players:[], mode:'groups', groups:[], rules:{bestOfGroup:5,bestOfFinal:5,advTop:1,advMid:1,formats:{upper:'KO',middle:'RR',lower:'RR'},bestOfKO:5,bestOfLeague:5,seedKO:'snake'},
+  finals:{upper:null,middle:null,lower:null}, ko:null, league:null
+}); refreshAll(); } };
+$('#btnParse').onclick=()=>{
+  const names=parseSignup($('#taSignup').value);
+  const extra=$('#taExtra').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  const all=[...names, ...extra]; if(!all.length) return toast('未偵測到參賽者');
+  const uniq=[...new Set(all)];
+  state.players=uniq.map(n=>({id:uid(), name:n}));
+  renderPlayersList();
+};
+$('#selMode').onchange=()=>setModeUI();
+
+$('#btnDraw').onclick=()=>{
+  const base = state.players.length? state.players.map(p=>p.name) : parseSignup($('#taSignup').value);
+  const extra=$('#taExtra').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  const all=[...base, ...extra]; if(!all.length) return toast('請先輸入名單');
+  const uniq=[...new Set(all)];
+  state.rules.bestOfGroup=Number($('#bestOfGroup').value||5);
+  drawGroups(uniq, $('#selDraw').value, Math.max(1, Number($('#numGroups').value||1)), ($('#groupPrefix').value||'A').toUpperCase());
+  renderPlayersList(); renderGroups(); toast('已生成小組與賽程');
+};
+
+$('#btnMakeFinals').onclick=()=>{
+  state.rules.advTop=Math.max(0, Number($('#advTop').value||0));
+  state.rules.advMid=Math.max(0, Number($('#advMid').value||0));
+  state.rules.formats.upper=$('#fmtUpper').value;
+  state.rules.formats.middle=$('#fmtMiddle').value;
+  state.rules.formats.lower=$('#fmtLower').value;
+  state.rules.bestOfFinal=Number($('#bestOfFinal').value||5);
+  makeAdvancement();
+  renderFinalTabs();
+  renderSummary();
+  toast('已生成出線賽事');
+};
+
+$('#btnMakeKO').onclick=()=>{
+  state.rules.bestOfKO=Number($('#bestOfKO').value||5);
+  state.rules.seedKO=$('#selSeedKO').value;
+  makeKO();
+  renderKO();
+  renderSummary();
+  toast('已建立淘汰賽（鬼腳圖）');
+};
+
+$('#btnMakeLeague').onclick=()=>{
+  state.rules.bestOfLeague=Number($('#bestOfLeague').value||5);
+  makeLeague();
+  renderLeague();
+  renderSummary();
+  toast('已建立大循環賽');
+};
+
+$('#btnSave').onclick=saveLocal;
+$('#btnLoad').onclick=loadLocal;
+$('#btnExport').onclick=exportJSON;
+$('#btnImport').onclick=()=>$('#fileImport').click();
+$('#fileImport').onchange=e=>{ const f=e.target.files[0]; if(!f) return; importJSON(f); };
+
+/* ========= 刷新 ========= */
+function refreshAll(){
+  setModeUI();
+  renderPlayersList();
+  if(state.mode==='groups'){ renderGroups(); renderFinalTabs(); }
+  if(state.mode==='ko'){ renderKO(); }
+  if(state.mode==='league'){ renderLeague(); }
+  renderSummary();
+}
+refreshAll();
+</script>
+</body>
+</html>
